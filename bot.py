@@ -1,13 +1,21 @@
 
 import os
+import threading
 import logging
-import requests
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from flask import Flask
+from telegram import (
+    Update,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    CopyTextButton
+)
 from telegram.ext import (
     Application,
     CommandHandler,
     ContextTypes
 )
+
+logging.basicConfig(level=logging.INFO)
 
 TOKEN = os.environ["BOT_TOKEN"]
 
@@ -15,68 +23,76 @@ VODAFONE_NUMBER = "01041868527"
 INSTAPAY_USER = "keroghaly11@instapay"
 INSTAPAY_LINK = "https://ipn.eg/S/keroghaly11/instapay/5ceBMx"
 
-logging.basicConfig(level=logging.INFO)
+web = Flask(__name__)
+
+
+@web.route("/")
+def home():
+    return "Payment bot is running!", 200
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "أهلاً بيك ❤️\n"
-        "لإنشاء فاتورة دفع اكتب:\n"
+        "Welcome!\n\n"
+        "To create a payment request, send:\n"
         "/pay 250\n\n"
-        "استبدل 250 بالمبلغ المطلوب."
+        "Replace 250 with the required amount."
     )
 
 
 async def pay(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
         await update.message.reply_text(
-            "اكتب المبلغ بالشكل ده:\n/pay 250"
+            "Please enter an amount.\nExample: /pay 250"
         )
         return
 
     try:
-        amount = float(context.args[0])
-        if not amount.is_integer() or not 1 <= amount <= 100000:
+        amount = int(context.args[0])
+        if amount < 1 or amount > 100000:
             raise ValueError
-        amount = int(amount)
     except ValueError:
-        await update.message.reply_text("اكتب مبلغ صحيح بالأرقام.")
+        await update.message.reply_text(
+            "Invalid amount. Please enter a whole number."
+        )
         return
 
-    vodafone_code = f"*9*7*{VODAFONE_NUMBER}*{amount}#"
+    vodafone_code = (
+        f"*9*7*{VODAFONE_NUMBER}*{amount}#"
+    )
 
     keyboard = [
         [
             InlineKeyboardButton(
-                "📱 نسخ كود فودافون كاش",
-                copy_text={"text": vodafone_code}
+                "Copy Vodafone Cash Code",
+                copy_text=CopyTextButton(text=vodafone_code)
             )
         ],
         [
             InlineKeyboardButton(
-                "📋 نسخ عنوان إنستا باي",
-                copy_text={"text": INSTAPAY_USER}
+                "Copy InstaPay Address",
+                copy_text=CopyTextButton(text=INSTAPAY_USER)
             )
         ],
         [
             InlineKeyboardButton(
-                "🔗 فتح رابط إنستا باي",
+                "Open InstaPay",
                 url=INSTAPAY_LINK
             )
         ]
     ]
 
     message = (
-        "💳 تفاصيل الدفع\n"
-        "━━━━━━━━━━━━━━\n"
-        f"💰 المبلغ المطلوب: {amount} جنيه\n\n"
-        "1️⃣ فودافون كاش\n"
-        f"رقم المحفظة: {VODAFONE_NUMBER}\n"
-        f"كود التحويل: {vodafone_code}\n\n"
-        "2️⃣ إنستا باي\n"
-        f"عنوان الدفع: {INSTAPAY_USER}\n\n"
-        "━━━━━━━━━━━━━━\n"
-        "اختر طريقة الدفع المناسبة ليك من الأزرار بالأسفل."
+        "PAYMENT DETAILS\n"
+        "━━━━━━━━━━━━━━━━\n\n"
+        f"Amount: {amount} EGP\n\n"
+        "1. VODAFONE CASH\n"
+        f"Wallet Number: {VODAFONE_NUMBER}\n"
+        f"Transfer Code: {vodafone_code}\n\n"
+        "2. INSTAPAY\n"
+        f"Payment Address: {INSTAPAY_USER}\n\n"
+        "━━━━━━━━━━━━━━━━\n"
+        "Please select your preferred payment method."
     )
 
     await update.message.reply_text(
@@ -85,14 +101,16 @@ async def pay(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-def main():
-    app = Application.builder().token(TOKEN).build()
-
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("pay", pay))
-
-    app.run_polling()
+def run_bot():
+    application = Application.builder().token(TOKEN).build()
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("pay", pay))
+    application.run_polling()
 
 
 if __name__ == "__main__":
-    main()
+    threading.Thread(target=run_bot, daemon=True).start()
+    web.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 10000))
+    )
